@@ -13,6 +13,30 @@ export type PublicGuide = {
   core: boolean;
 };
 
+/** 견종별 측정 팁 (mlv_breed_tips) */
+export type BreedTip = { breed: string; part: string; tip: string };
+
+/** 보호자가 고른(적은) 견종에 맞는 팁만 — "토이푸들"처럼 견종명을 포함해도 매칭 */
+export function tipsFor(tips: BreedTip[], breed: string, part: string): string[] {
+  const b = breed.replace(/\s+/g, "").toLowerCase();
+  if (b.length < 2) return [];
+  return tips
+    .filter((t) => t.part === part)
+    .filter((t) => {
+      const n = t.breed.replace(/\s+/g, "").toLowerCase();
+      return n === b || b.includes(n) || (n.includes(b) && b.length >= 2);
+    })
+    .map((t) => t.tip);
+}
+
+/** 1-1 측정 전 체크리스트 — 모두 체크해야 다음으로 */
+export const CHECKLIST = [
+  { key: "stand", title: "네 발로 서 있는 자세", desc: "앉거나 누우면 값이 달라져요" },
+  { key: "finger", title: "줄자에 손가락 1개 여유", desc: "조이지도 느슨하지도 않게" },
+  { key: "fur", title: "장모·이중모는 털을 눌러서", desc: "털 위로 재면 1~2cm 크게 나와요" },
+  { key: "twice", title: "2번 재서 비교하기", desc: "다르면 한 번 더 — 비슷한 값을 입력" },
+] as const;
+
 export type CustomerView =
   | { kind: "invalid" }
   | { kind: "expired"; petName: string }
@@ -33,6 +57,10 @@ export type CustomerView =
       remeasureParts: string[];
       message: string | null;
       remeasureLeft: number;
+      /** 견종별 측정 팁 전체 (클라이언트에서 입력한 견종으로 고름) */
+      tips: BreedTip[];
+      /** 1-3 가상 피팅 (OPENAI_API_KEY 있을 때만) */
+      fitting: { enabled: boolean; left: number; fabrics: { id: string; name: string; swatch: string | null }[] } | null;
     };
 
 export type SubmitBody = {
@@ -43,7 +71,11 @@ export type SubmitBody = {
     overrides: Record<string, number>; // "이 값이 맞아요" 누른 횟수 (부위별)
     warnings: Record<string, number>; // 범위 경고가 뜬 횟수 (부위별)
   };
+  /** 부위별 측정 사진 (선택) — 업로드 API 가 돌려준 Storage 경로 */
+  photos?: Record<string, string>;
 };
+
+export type PhotoResult = { ok: true; path: string; url: string | null } | { ok: false; error: string };
 
 export type SubmitResult =
   | { ok: true; grade: Grade; next: "done" | "remeasure"; remeasureParts: string[]; message: string | null; remeasureLeft: number }

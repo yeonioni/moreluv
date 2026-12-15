@@ -8,11 +8,14 @@ import {
   CORE_PARTS,
   MAX_REMEASURE,
   WEIGHT_RANGE,
+  type BreedTip,
   type CustomerView,
+  type PhotoResult,
   type PublicGuide,
   type SubmitBody,
   type SubmitResult,
 } from "@/app/m/[token]/shared";
+import { ImageError, newObjectName, putObject, sanitizeImage, signedUrls } from "./image";
 
 // 보호자 측정 링크(F10) 서버 로직. 주문 id 는 절대 클라이언트에서 받지 않고 항상 토큰으로 찾는다.
 
@@ -94,6 +97,23 @@ export async function activeGuides(): Promise<PublicGuide[]> {
   return out.sort((a, b) => sortOf(a.key) - sortOf(b.key));
 }
 
+// ───────────────── 견종별 팁 (1-1) ─────────────────
+
+export type BreedTipRow = { id: string; breed_name: string; part_key: string; tip: string; sort_order: number; is_active: boolean };
+
+export async function listBreedTips(): Promise<BreedTipRow[]> {
+  const r = await db().from("mlv_breed_tips").select("*").order("breed_name").order("part_key").order("sort_order");
+  if (r.error) {
+    console.error("[customer] 견종 팁 조회 실패:", r.error.message);
+    return [];
+  }
+  return r.data as BreedTipRow[];
+}
+
+async function activeTips(): Promise<BreedTip[]> {
+  return (await listBreedTips()).filter((t) => t.is_active).map((t) => ({ breed: t.breed_name, part: t.part_key, tip: t.tip }));
+}
+
 // ───────────────── 토큰 → 주문 ─────────────────
 
 type TokenOrder = Order & { pet: Pet & { breed: Breed | null } };
@@ -168,7 +188,7 @@ export async function customerView(token: string): Promise<CustomerView> {
   const o = r.order;
   if (r.kind === "expired") return { kind: "expired", petName: o.pet.name };
   if (o.status === "canceled") return { kind: "closed", petName: o.pet.name, submittedAt: o.customer_submitted_at };
-  const [ms, guides] = await Promise.all([measurementsOf(o.id), activeGuides()]);
+  const [ms, guides, tips] = await Promise.all([measurementsOf(o.id), activeGuides(), activeTips()]);
   const st = customerState(o, ms);
   if (st.closed) return { kind: "closed", petName: o.pet.name, submittedAt: o.customer_submitted_at };
   const anyM = st.latest ?? ms[ms.length - 1] ?? null;
@@ -189,7 +209,32 @@ export async function customerView(token: string): Promise<CustomerView> {
     remeasureParts: st.phase === "remeasure" && st.latestValidation ? remeasurePartsOf(st.latestValidation) : [],
     message: st.phase === "remeasure" ? (st.latestValidation?.customer_message ?? null) : null,
     remeasureLeft: st.remeasureLeft,
+    tips,
+    fitting: null,
   };
+}
+
+// ───────────────── 측정 사진 업로드 (1-1, 선택) ─────────────────
+
+const PART_RE = /^[a-z][a-z0-9_]{1,31}$/;
+export const photoPrefix = (orderId: string) => `orders/${orderId}/measure/`;
+
+/** 부위별 측정 사진 1장 — EXIF 제거·크기 제한 후 Storage 에 저장하고 경로를 돌려준다 (제출 시 주문에 연결) */
+export async function uploadMeasurePhoto(token: string, part: string, bytes: Uint8Array): Promise<PhotoResult> {
+  try {
+    const r = await resolveToken(token);
+    if (r.kind !== "ok") return { ok: false, error: "링크를 사용할 수 없어요." };
+    if (!PART_RE.test(part)) return { ok: false, error: "잘못된 부위예요." };
+    if (!["input", "validate"].includes(r.order.status)) return { ok: false, error: "이미 제출이 끝난 링크예요." };
+    const img = await sanitizeImage(bytes, { maxSide: 1600 });
+    const path = await putObject(`${photoPrefix(r.order.id)}${newObjectName(part)}`, img.data, img.contentType);
+    const urls = await signedUrls([path], 1800);
+    return { ok: true, path, url: urls[path] ?? null };
+  } catch (e) {
+    if (e instanceof ImageError) return { ok: false, error: e.message };
+    console.error("[customer] 사진 업로드 실패", e);
+    return { ok: false, error: "사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요." };
+  }
 }
 
 // ───────────────── 제출 ─────────────────
@@ -269,6 +314,13 @@ export async function submitCustomer(token: string, raw: unknown): Promise<Submi
       if (g.core || vals[g.key] == null || vals[g.key] === "") continue;
       parts[g.key] = num(vals[g.key], CM_RANGE, g.title);
     }
+    // 측정 사진: 이 주문 폴더에 올라간 경로만 받는다
+    const photos: Record<string, string> = {};
+    if (b.photos && typeof b.photos === "object") {
+      for (const [k, v] of Object.entries(b.photos).slice(0, 10)) {
+        if (PART_RE.test(k) && typeof v === "string" && v.startsWith(photoPrefix(o.id)) && /^[A-Za-z0-9/_.-]{1,200}$/.test(v)) photos[k] = v;
+      }
+    }
     const meta = (b.meta ?? {}) as Partial<SubmitBody["meta"]>;
     const overrides = counts(meta.overrides);
     const warnings = counts(meta.warnings);
@@ -286,12 +338,14 @@ export async function submitCustomer(token: string, raw: unknown): Promise<Submi
     const extra: Record<string, unknown> = {
       wizard: true,
       parts,
+      ...(Object.keys(photos).length ? { photos } : {}),
       overrides,
       override_count: overrideCount,
       range_warnings: warnings,
       ...(source === "remeasure" && st.latest ? { remeasure_of: st.latest.id, remeasure_parts: st.latestValidation ? remeasurePartsOf(st.latestValidation) : [] } : {}),
     };
-    const { validation } = await addMeasurement(o.id, { weightKg, neck, chest, back }, source, null, { extra });
+    const { validation, measurement } = await addMeasurement(o.id, { weightKg, neck, chest, back }, source, null, { extra });
+    if (Object.keys(photos).length) must(await db().from("mlv_measurements").update({ photos: Object.values(photos) }).eq("id", measurement.id), "측정 사진 연결");
     must(await db().from("mlv_orders").update({ customer_submitted_at: new Date().toISOString() }).eq("id", o.id), "제출 시각 저장");
     await logEvent(
       o.id,
@@ -300,6 +354,7 @@ export async function submitCustomer(token: string, raw: unknown): Promise<Submi
         source === "remeasure" ? "보호자 재측정 제출" : "보호자 측정 제출",
         `${neck}/${chest}/${back}cm · ${weightKg}kg`,
         overrideCount ? `범위 경고 무시 ${overrideCount}회` : "",
+        Object.keys(photos).length ? `측정 사진 ${Object.keys(photos).length}장` : "",
         changes.length ? `정보 수정: ${changes.join(", ")}` : "",
       ]
         .filter(Boolean)

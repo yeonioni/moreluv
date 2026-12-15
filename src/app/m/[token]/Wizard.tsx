@@ -1,15 +1,17 @@
 "use client";
-// S11 보호자 측정 마법사 — 시작 → 기본정보 → 부위별 측정(한 화면 한 부위) → 확인 → 제출 → (재측정 | 완료)
+// S11 보호자 측정 마법사 — 시작 → 측정 전 체크리스트 → 기본정보 → 부위별 측정(한 화면 한 부위, 견종 팁·사진 선택) → 확인 → 제출 → (재측정 | 완료)
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, ChevronLeft, Loader2, PlayCircle, Ruler } from "lucide-react";
+import { AlertTriangle, Camera, Check, ChevronLeft, Loader2, PlayCircle, Ruler, Sparkles } from "lucide-react";
 import { Button, Chips, ErrorText, Field, Input, NumInput, cx } from "@/components/ui";
 import { COAT_LABEL } from "@/lib/types";
 import { PART_LABEL, quickRange, type Coat, type Part } from "@/lib/validation";
 import {
+  CHECKLIST,
   CM_RANGE,
-  COMMON_TIPS,
+  tipsFor,
   WEIGHT_RANGE,
   type CustomerView,
+  type PhotoResult,
   type PublicGuide,
   type SubmitBody,
   type SubmitResult,
@@ -17,12 +19,27 @@ import {
 import { Hearts, PhotoCard, StatusScreen } from "./Screens";
 
 type OpenView = Extract<CustomerView, { kind: "open" }>;
-type Screen = "intro" | "basic" | "part" | "confirm" | "submitting" | "remeasure" | "done" | "thanks";
+type Screen = "intro" | "checklist" | "basic" | "part" | "confirm" | "submitting" | "remeasure" | "done" | "thanks";
 type Check = { status: "empty" | "invalid" | "out" | "ok"; side?: "low" | "high" };
 
 const toNum = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(",", ".")));
 const fmt = (n: number | undefined | null) => (n == null || Number.isNaN(n) ? "" : String(Math.round(n * 10) / 10));
 const inc = (m: Record<string, number>, k: string) => ({ ...m, [k]: (m[k] ?? 0) + 1 });
+
+/** 업로드 전 휴대폰에서 줄이기 (긴 변 1600px JPEG) — 아이폰 HEIC 도 JPEG 로 바뀐다. 실패하면 원본 그대로 */
+async function shrink(file: File): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("toBlob"))), "image/jpeg", 0.85));
+  } catch {
+    return file;
+  }
+}
 
 export function Wizard({ token, view }: { token: string; view: OpenView }) {
   const [screen, setScreen] = useState<Screen>(view.phase === "remeasure" ? "remeasure" : view.phase === "done" ? "thanks" : "intro");
@@ -54,6 +71,33 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
   const [result, setResult] = useState<Extract<SubmitResult, { ok: true }> | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 1-1 측정 전 체크리스트 · 부위별 사진(선택)
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const allChecked = CHECKLIST.every((c) => checked[c.key]);
+  const [photos, setPhotos] = useState<Record<string, { path: string; url: string | null }>>({});
+  const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function uploadPhoto(part: string, file: File) {
+    setPhotoError(null);
+    setPhotoBusy(part);
+    try {
+      const fd = new FormData();
+      fd.append("part", part);
+      fd.append("file", await shrink(file), "photo.jpg");
+      const res = await fetch(`/api/m/${encodeURIComponent(token)}/photo`, { method: "POST", body: fd });
+      const j = (await res.json().catch(() => null)) as PhotoResult | null;
+      if (!j) throw new Error("사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.");
+      if (!j.ok) throw new Error(j.error);
+      setPhotos((m) => ({ ...m, [part]: { path: j.path, url: j.url } }));
+    } catch (e) {
+      setPhotoError(e instanceof Error ? e.message : "사진을 올리지 못했어요.");
+    } finally {
+      setPhotoBusy(null);
+    }
+  }
 
   const parts: PublicGuide[] = useMemo(
     () => (mode === "remeasure" ? view.guides.filter((g) => remeasureParts.includes(g.key)) : view.guides),
@@ -106,6 +150,7 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
   }
   function goNextPart() {
     setPartError(null);
+    setPhotoError(null);
     if (partIdx + 1 < parts.length) setPartIdx(partIdx + 1);
     else setScreen("confirm");
   }
@@ -133,7 +178,8 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
 
   }
   function back() {
-    if (screen === "basic") return setScreen(mode === "remeasure" ? "confirm" : "intro");
+    if (screen === "checklist") return setScreen("intro");
+    if (screen === "basic") return setScreen(mode === "remeasure" ? "confirm" : "checklist");
     if (screen === "part") {
       setPartError(null);
       if (partIdx > 0) return setPartIdx(partIdx - 1);
@@ -172,6 +218,7 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
       weightKg: Math.round(weightNum * 10) / 10,
       values,
       meta: { overrides, warnings },
+      photos: Object.fromEntries(Object.entries(photos).map(([k, v]) => [k, v.path])),
     };
     try {
       const res = await fetch(`/api/m/${encodeURIComponent(token)}/submit`, {
@@ -199,8 +246,9 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
   }
 
   // ── 진행 표시 ──
-  const total = parts.length + (mode === "full" ? 2 : 1);
-  const stepNo = screen === "basic" ? 1 : screen === "part" ? (mode === "full" ? 2 : 1) + partIdx : screen === "confirm" ? total : 0;
+  const total = parts.length + (mode === "full" ? 3 : 1);
+  const stepNo =
+    screen === "checklist" ? 1 : screen === "basic" ? 2 : screen === "part" ? (mode === "full" ? 3 : 1) + partIdx : screen === "confirm" ? total : 0;
 
   // ═════════ 화면 ═════════
 
@@ -218,23 +266,59 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
             그림을 보면서 {view.guides.map((g) => g.title).join(" · ")}을 차례로 재 주세요. 5분이면 충분해요.
           </p>
         </div>
-        <div className="rounded-[16px] bg-brand-pink-soft p-5">
-          <h2 className="flex items-center gap-2 font-bold">
-            <Ruler className="size-5 text-primary" aria-hidden />
-            재기 전에 꼭 봐 주세요
-          </h2>
-          <ul className="mt-3 space-y-2 text-[15px] leading-relaxed">
-            {COMMON_TIPS.map((t) => (
-              <li key={t} className="flex gap-2">
-                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
-                {t}
-              </li>
-            ))}
-          </ul>
+        <div className="flex items-center gap-3 rounded-[16px] bg-brand-pink-soft p-5">
+          <Ruler className="size-6 shrink-0 text-primary" aria-hidden />
+          <p className="text-[15px] leading-relaxed">
+            <b className="font-bold">준비물</b> 줄자 (없으면 끈 + 자)
+            <br />
+            혼자 어려우면 한 분은 간식으로 시선을 끌어 주세요.
+          </p>
         </div>
         <BottomBar>
-          <Button size="lg" className="w-full" onClick={() => setScreen("basic")}>
+          <Button size="lg" className="w-full" onClick={() => setScreen("checklist")}>
             시작할게요
+          </Button>
+        </BottomBar>
+      </section>
+    );
+  }
+
+  if (screen === "checklist") {
+    return (
+      <section className="flex flex-1 flex-col pt-1">
+        <TopNav onBack={back} step={stepNo} total={total} />
+        <h1 className="mt-3 text-xl font-bold">재기 전에 하나씩 확인해 주세요</h1>
+        <p className="mt-1 text-sm text-ink-soft">이 네 가지만 지키면 치수가 훨씬 정확해져요.</p>
+        <ul className="mt-5 space-y-3">
+          {CHECKLIST.map((c) => {
+            const on = !!checked[c.key];
+            return (
+              <li key={c.key}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  onClick={() => setChecked((m) => ({ ...m, [c.key]: !on }))}
+                  className={cx(
+                    "flex w-full items-center gap-4 rounded-[16px] border-2 bg-white p-4 text-left transition-colors",
+                    on ? "border-primary" : "border-transparent",
+                  )}
+                >
+                  <span className={cx("flex size-7 shrink-0 items-center justify-center rounded-full border-2", on ? "border-primary bg-primary text-white" : "border-line-strong")}>
+                    {on && <Check className="size-4" aria-hidden />}
+                  </span>
+                  <span>
+                    <span className="block text-[16px] font-bold">{c.title}</span>
+                    <span className="mt-0.5 block text-sm text-ink-soft">{c.desc}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <BottomBar>
+          <Button size="lg" className="w-full" disabled={!allChecked} onClick={() => setScreen("basic")}>
+            {allChecked ? "모두 확인했어요" : `${CHECKLIST.filter((c) => checked[c.key]).length}/${CHECKLIST.length} 확인`}
           </Button>
         </BottomBar>
       </section>
@@ -282,6 +366,8 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
     const c = check(guide, raw);
     const showWarn = c.status === "out" && warnShown[guide.key] === raw && accepted[guide.key] !== raw;
     const prev = mode === "remeasure" ? prevVals[guide.key] : undefined;
+    const breedTips = tipsFor(view.tips ?? [], breed, guide.key);
+    const photo = photos[guide.key];
     return (
       <section className="flex flex-1 flex-col pt-1">
         <TopNav onBack={back} step={stepNo} total={total} />
@@ -307,6 +393,46 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
               ))}
             </ul>
           )}
+          {breedTips.length > 0 && (
+            <div className="mt-3 rounded-xl bg-brand-pink-soft px-4 py-3 text-[14px] leading-relaxed">
+              <p className="flex items-center gap-1.5 font-bold">
+                <Sparkles className="size-4 text-primary" aria-hidden />
+                {breed.trim()} 맞춤 팁
+              </p>
+              <ul className="mt-1 space-y-1">
+                {breedTips.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="mt-3 flex items-center gap-3">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void uploadPhoto(guide.key, f);
+              }}
+            />
+            {photo?.url && (
+              // eslint-disable-next-line @next/next/no-img-element -- 서명 URL 미리보기
+              <img src={photo.url} alt={`${guide.title} 측정 사진`} className="size-12 rounded-lg object-cover" />
+            )}
+            <button
+              type="button"
+              disabled={photoBusy === guide.key}
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-primary/30 bg-white px-4 text-sm font-semibold text-ink disabled:opacity-50"
+            >
+              {photoBusy === guide.key ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Camera className="size-4 text-primary" aria-hidden />}
+              {photo ? "사진 다시 올리기" : "재는 모습 사진 올리기 (선택)"}
+            </button>
+          </div>
+          {photoError && <p className="mt-1 text-xs font-medium text-bad">{photoError}</p>}
           {guide.video && (
             <a href={guide.video} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-2 hover:underline">
               <PlayCircle className="size-4" aria-hidden />

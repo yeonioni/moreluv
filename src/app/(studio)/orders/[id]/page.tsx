@@ -12,6 +12,8 @@ import { cx, EmptyState, fmtDateTime, GradeBadge, PageHeader, Section } from "@/
 import { ValidationPanel } from "./ValidationPanel";
 import { PatternPanel } from "./PatternPanel";
 import { SizingPanel } from "./SizingPanel";
+import { MeasurePhotos } from "./MeasurePhotos";
+import { signedUrls } from "@/lib/server/image";
 import { FittingPanel, LinkBox, StatusPanel } from "./SidePanels";
 
 export const metadata: Metadata = { title: "주문 상세" };
@@ -69,6 +71,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     adj = applyAdjust(body, adjustContextOf(o, o.fabric), adjustV.rules, { ruleset: rule.rules, params: rule.pattern_params });
     nearest = nearestSize(body).row.size;
   }
+  // 1-1 측정 사진: 사진이 있는 가장 최근 실측
+  const photoM = [...o.measurements].reverse().find((m) => Object.keys((m.extra as { photos?: object })?.photos ?? {}).length > 0) ?? null;
+  const photoUrls = photoM ? await signedUrls(Object.values((photoM.extra as { photos: Record<string, string> }).photos)) : {};
   const breed = o.pet.breed?.name_ko ?? o.pet.breed_text;
   const meta = [o.order_no, o.pet.owner_name, o.pet.owner_contact, o.pet.coat && COAT_LABEL[o.pet.coat], o.pet.sex && (o.pet.sex === "m" ? "남아" : "여아"), DESIGN_LABEL[o.design], o.fabric && `${o.fabric.name}${o.fabric.stretch_type ? ` (${STRETCH_LABEL[o.fabric.stretch_type]})` : ""}`].filter(Boolean);
   const showLink = !!o.measure_token && ["input", "validate"].includes(o.status);
@@ -113,6 +118,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           ) : latestV ? (
             <ValidationPanel orderId={o.id} validation={latestV} measurement={latest} canProceed={o.status === "validate"} decided={!!latestV.decision || afterPattern} />
           ) : null}
+
+          {photoM && <MeasurePhotos m={photoM} urls={photoUrls} />}
 
           {final && adj && (
             <SizingPanel

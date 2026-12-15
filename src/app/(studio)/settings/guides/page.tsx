@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { requireStaff } from "@/lib/server/session";
-import { DEFAULT_GUIDES, listGuides } from "@/lib/server/customer";
-import { Note, PageHeader } from "@/components/ui";
+import { DEFAULT_GUIDES, listBreedTips, listGuides } from "@/lib/server/customer";
+import { Note, PageHeader, Section } from "@/components/ui";
+import { BreedTipsEditor } from "./BreedTipsEditor";
 import type { MeasureGuide } from "@/lib/types";
 import { GuideEditor, type EditorGuide } from "./GuideEditor";
 
@@ -11,6 +12,7 @@ export const metadata: Metadata = { title: "측정 가이드 관리" };
 // S12 측정 가이드 관리 (부위별 그림·문구)
 export default async function GuidesPage() {
   await requireStaff();
+  const tips = await listBreedTips();
   let rows: MeasureGuide[] = [];
   let loadError: string | null = null;
   try {
@@ -35,6 +37,9 @@ export default async function GuidesPage() {
         </div>
       )}
       <GuideEditor initial={guides} />
+      <Section title="견종별 팁" desc="보호자가 고른 견종에 맞는 팁만 해당 부위 화면에 나와요. '토이푸들'처럼 견종 이름이 들어가도 매칭됩니다." className="mt-12">
+        <BreedTipsEditor tips={tips} parts={guides.map((g) => ({ key: g.part_key, title: g.title }))} />
+      </Section>
     </>
   );
 }
