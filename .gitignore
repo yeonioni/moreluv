@@ -56,3 +56,4 @@ next-env.d.ts
 /docs/*.HEIC
 /docs/~$*
 /*.png
+.demo-orders.json
