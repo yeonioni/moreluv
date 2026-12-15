@@ -1,8 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
-import { ArrowRight, Check, Copy, PenLine, Wand2 } from "lucide-react";
+import { ArrowRight, Check, Copy, PenLine, ShieldAlert, Wand2 } from "lucide-react";
 import { Button, cx, ErrorText, Field, GradeBadge, Note, NumInput, Section } from "@/components/ui";
-import { PART_LABEL, type Grade, type PartResult, type RatioResult, type ValidationResult } from "@/lib/validation";
+import { PART_LABEL, type Finding, type Grade, type PartResult, type RatioResult, type ValidationResult } from "@/lib/validation";
 import type { Validation } from "@/lib/types";
 import { acceptSuggestionAction, addMeasurementAction, proceedAction, revalidateLlmAction } from "../actions";
 
@@ -82,6 +82,46 @@ function RatioRow({ r }: { r: RatioResult }) {
   );
 }
 
+/** 1-2 AI가 걸러낸 측정 오류 — 어떤 부위가 왜 의심되는지 + 보정 추천값 */
+function Findings({ findings, measurement }: { findings: Finding[]; measurement: Record<string, number> }) {
+  return (
+    <div className="mb-8 rounded-xl border border-line bg-surface">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <ShieldAlert className="size-4 text-bad" aria-hidden />
+        <h3 className="text-sm font-semibold">AI가 걸러낸 측정 오류 {findings.length}건</h3>
+        <span className="ml-auto text-xs text-muted">견종 통계·비율 규칙으로 판정 · 문장은 AI가 정리</span>
+      </div>
+      <ul>
+        {findings.map((f, i) => {
+          const raw = f.part === "weight" ? null : measurement[`${f.part}_cm`];
+          return (
+            <li key={i} className="grid gap-x-4 gap-y-1 border-t border-line px-4 py-3 first:border-t-0 sm:grid-cols-[88px_minmax(0,1fr)_auto] sm:items-center">
+              <span className="flex items-center gap-2 text-[13px] font-semibold">
+                <span className={cx("size-2 rounded-full", DOT[f.grade])} aria-hidden />
+                {f.part === "weight" ? "체중" : PART_LABEL[f.part]}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-ink">{f.title}</p>
+                <p className="mt-1 text-xs tabular-nums text-muted">{f.evidence}</p>
+              </div>
+              {f.suggested != null && raw != null ? (
+                <span className="text-sm tabular-nums sm:text-right">
+                  <span className="text-muted line-through">{raw}</span>
+                  <ArrowRight className="mx-1 inline size-3 text-muted" aria-hidden />
+                  <b>{f.suggested}cm</b>
+                  <span className="ml-1 text-xs text-muted">추천</span>
+                </span>
+              ) : (
+                <span />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function ValidationPanel({
   orderId,
   validation,
@@ -114,10 +154,19 @@ export function ValidationPanel({
       else setEditing(false);
     });
   const suggest = Object.entries(validation.suggested ?? {});
-  const basis = r.basis === "breed" ? `같은 견종 ${r.sampleCount}건 기준 · 체중 ${measurement.weight_kg}kg 정규화` : `견종 데이터 부족(${r.sampleCount}건) · 사이즈표·공통 비율로 대체`;
+  const sexNote =
+    r.basis !== "breed" || !r.sexBasis
+      ? ""
+      : r.sexBasis === "same"
+        ? " · 같은 성별끼리 비교"
+        : ` · 같은 성별 데이터 부족(${r.sexSampleCount ?? 0}건) — 성별 구분 없이 비교`;
+  const basis =
+    (r.basis === "breed" ? `같은 견종 ${r.sampleCount}건 기준 · 체중 ${measurement.weight_kg}kg 정규화` : `견종 데이터 부족(${r.sampleCount}건) · 사이즈표·공통 비율로 대체`) + sexNote;
+  const findings = r.findings ?? [];
 
   return (
     <Section title="치수 검증" desc={basis} right={<GradeBadge grade={r.grade} size="lg" />}>
+      {findings.length > 0 && <Findings findings={findings} measurement={measurement as unknown as Record<string, number>} />}
       <div className="border-b border-line">
         {r.parts.map((p) => (
           <PartRow key={p.part} p={p} />

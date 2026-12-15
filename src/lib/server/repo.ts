@@ -4,7 +4,7 @@ import { db, must } from "./supabase";
 import { explainValidation } from "./llm";
 import { DEFAULT_RULESET } from "../sizing";
 import { DEFAULT_PATTERN_PARAMS, DEFAULT_SEAMS, type Design, type SeamConfig } from "../pattern";
-import { DEFAULT_ADJUST_RULES, type AdjustContext } from "../adjust";
+import { coatAllowance, DEFAULT_ADJUST_RULES, type AdjustContext } from "../adjust";
 import { DEFAULT_CONFIG, validate, type Coat, type Sample, type ValidationConfig } from "../validation";
 import type {
   AdjustVersion,
@@ -133,10 +133,10 @@ export async function listBreeds(): Promise<Breed[]> {
 export async function breedSamples(breedId: string | null): Promise<Sample[]> {
   if (!breedId) return [];
   const rows = must(
-    await db().from("mlv_breed_measurements").select("weight_kg, neck_cm, chest_cm, back_cm").eq("breed_id", breedId),
+    await db().from("mlv_breed_measurements").select("weight_kg, sex, neck_cm, chest_cm, back_cm").eq("breed_id", breedId),
     "견종 데이터 조회",
-  ) as { weight_kg: number; neck_cm: number; chest_cm: number; back_cm: number }[];
-  return rows.map((r) => ({ weightKg: Number(r.weight_kg), neck: Number(r.neck_cm), chest: Number(r.chest_cm), back: Number(r.back_cm) }));
+  ) as { weight_kg: number; sex: "m" | "f" | null; neck_cm: number; chest_cm: number; back_cm: number }[];
+  return rows.map((r) => ({ weightKg: Number(r.weight_kg), sex: r.sex, neck: Number(r.neck_cm), chest: Number(r.chest_cm), back: Number(r.back_cm) }));
 }
 
 // ───────────────── 이벤트 ─────────────────
@@ -277,9 +277,17 @@ export async function runValidation(measurementId: string, opts: { withLlm?: boo
   const o = must(await db().from("mlv_orders").select("*, pet:mlv_pets(*, breed:mlv_breeds(*))").eq("id", m.order_id).single(), "주문 조회") as Order & {
     pet: Pet & { breed: Breed | null };
   };
-  const [samples, cfg] = await Promise.all([breedSamples(o.pet.breed_id), getValidationConfig()]);
+  const [samples, cfg, adjust] = await Promise.all([breedSamples(o.pet.breed_id), getValidationConfig(), getAdjustVersion(o.adjust_version_id ?? null)]);
   const result = validate(
-    { weightKg: Number(m.weight_kg), neck: Number(m.neck_cm), chest: Number(m.chest_cm), back: Number(m.back_cm), coat: o.pet.coat },
+    {
+      weightKg: Number(m.weight_kg),
+      neck: Number(m.neck_cm),
+      chest: Number(m.chest_cm),
+      back: Number(m.back_cm),
+      coat: o.pet.coat,
+      sex: o.pet.sex,
+      furAllowance: coatAllowance(adjust.rules, o.pet.coat),
+    },
     samples,
     cfg,
   );

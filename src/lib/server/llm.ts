@@ -26,19 +26,36 @@ function remeasureParts(r: ValidationResult): string[] {
   return [...s];
 }
 
+/** 의심 원인별로 보호자에게 덧붙일 한 줄 */
+const FIX_TIP: Partial<Record<string, string>> = {
+  neck_head: "귀 밑(머리 쪽)이 아니라 목줄이 닿는 목 아래쪽에서 재 주세요.",
+  neck_low: "어깨 아래(가슴 쪽)로 내려가지 않게, 목줄이 닿는 위치에서 재 주세요.",
+  chest_waist: "배(허리) 쪽이 아니라 앞다리 바로 뒤 가장 굵은 곳에서 재 주세요.",
+  chest_loose: "줄자가 느슨하지 않게, 손가락 1개 여유만 두고 재 주세요.",
+  back_tail: "꼬리 끝이 아니라 꼬리가 시작되는 곳까지만 재 주세요.",
+  back_short: "목 뒤 뼈부터 꼬리가 시작되는 곳까지 끝까지 재 주세요.",
+  fur: "털을 손으로 눌러 몸에 붙인 상태로 재 주세요.",
+};
+
 /** API 없이 쓰는 템플릿 문구 */
 export function templateMessages(r: ValidationResult, ctx: { petName: string }) {
+  const findings = r.findings ?? [];
   const staff =
     r.grade === "ok"
       ? `모든 항목이 ${r.basis === "breed" ? `같은 견종 데이터 ${r.sampleCount}건` : "사이즈표·공통 비율"} 기준 정상 범위입니다.`
-      : r.reasons.join(" ");
+      : findings.length
+        ? findings.map((f) => `${f.part === "weight" ? "체중" : PART_LABEL[f.part]}: ${f.title} (${f.evidence})${f.suggested != null ? ` → 추천 ${f.suggested}cm` : ""}.`).join(" ")
+        : r.reasons.join(" ");
   const parts = remeasureParts(r);
   const customer =
     r.grade === "ok" || !parts.length
       ? null
       : [
           `안녕하세요, 몰럽입니다 🐾 ${ctx.petName}의 치수를 확인해 보니 ${parts.map((p) => PART_LABEL[p as "neck"]).join("·")}를 한 번만 더 재 주시면 더 꼭 맞게 만들어 드릴 수 있어요.`,
-          ...parts.map((p) => `• ${PART_LABEL[p as "neck"]}: ${GUIDE[p]} 재 주세요.`),
+          ...parts.map((p) => {
+            const tip = FIX_TIP[findings.find((f) => f.part === p)?.kind ?? ""];
+            return `• ${PART_LABEL[p as "neck"]}: ${GUIDE[p]} 재 주세요.${tip ? ` ${tip}` : ""}`;
+          }),
           "네 발로 똑바로 선 자세에서, 줄자는 손가락 1개 들어갈 정도로 재 주세요. 감사합니다!",
         ].join("\n");
   return { staff, customer };
@@ -62,6 +79,8 @@ export async function explainValidation(
     비율: r.ratios.map((x) => ({ 항목: x.label, 값: x.value.toFixed(2), 범위: `${x.min.toFixed(2)}~${x.max.toFixed(2)}`, 판정: x.grade })),
     사이즈정합성: r.sizeCheck,
     사유: r.reasons,
+    의심원인: (r.findings ?? []).map((f) => ({ 부위: f.part === "weight" ? "체중" : PART_LABEL[f.part], 원인: f.title, 근거: f.evidence, 추천값: f.suggested ?? null })),
+    성별기준: r.sexBasis === "same" ? "같은 성별끼리 비교" : r.sexBasis === "all" ? `같은 성별 데이터 부족(${r.sexSampleCount ?? 0}건) — 전체 기준` : null,
     보정추천값: r.suggested,
     재측정부위: remeasureParts(r).map((p) => PART_LABEL[p as "neck"]),
   };
@@ -87,8 +106,8 @@ export async function explainValidation(
         fallbacks: "default",
         system:
           "당신은 반려견 맞춤 의류 브랜드 '몰럽'의 치수 검증 도우미입니다. 판정과 숫자는 이미 통계 로직이 확정했습니다. 숫자를 새로 추정하거나 판정을 바꾸지 말고, 주어진 사실만으로 문장을 쓰세요.\n" +
-          "- staff: 작업자(대표님)용 설명 2~3문장. 어느 부위가 왜 의심되는지, 흔한 측정 실수(목을 귀 밑에서 잼, 가슴을 허리에서 잼, 등길이를 꼬리 끝까지 잼, 털 포함 측정 등) 중 가능성 높은 것을 짚고, 보정 추천값이 있으면 언급.\n" +
-          "- customer: 보호자에게 카카오톡으로 보낼 짧고 친절한 재측정 안내. 재측정할 부위만, 각 부위의 정확한 측정 위치를 한 줄씩. 보호자를 탓하지 말 것. 판정이 '주의'뿐이고 재측정 부위가 없으면 빈 문자열.\n" +
+          "- staff: 작업자(대표님)용 설명 2~3문장. '의심원인'에 적힌 원인과 근거를 그대로 짚고(새 원인을 지어내지 말 것), 보정 추천값이 있으면 언급.\n" +
+          "- customer: 보호자에게 카카오톡으로 보낼 짧고 친절한 재측정 안내. 재측정할 부위만, 각 부위의 정확한 측정 위치와 '의심원인'에 맞는 요령(예: 털을 눌러 재기, 목 아래쪽에서 재기)을 한 줄씩. 보호자를 탓하지 말 것. 판정이 '주의'뿐이고 재측정 부위가 없으면 빈 문자열.\n" +
           `측정 위치 기준: 목둘레=${GUIDE.neck}, 가슴둘레=${GUIDE.chest}, 등길이=${GUIDE.back}. 공통: 네 발로 선 자세, 줄자는 손가락 1개 여유.`,
         messages: [{ role: "user", content: JSON.stringify(facts) }],
       },

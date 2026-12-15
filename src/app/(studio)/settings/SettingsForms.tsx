@@ -82,6 +82,7 @@ type Draft = {
   warnZ: string;
   remeasureZ: string;
   minSamples: string;
+  minSexSamples: string;
   sdFloorPct: string;
   sdFloorCm: string;
   ratioMarginPct: string;
@@ -101,6 +102,7 @@ function toDraft(c: ValidationConfig): Draft {
     warnZ: String(c.warnZ),
     remeasureZ: String(c.remeasureZ),
     minSamples: String(c.minSamples),
+    minSexSamples: String(c.minSexSamples ?? DEFAULT_CONFIG.minSexSamples),
     sdFloorPct: pctStr(c.sdFloorPct),
     sdFloorCm: String(c.sdFloorCm),
     ratioMarginPct: pctStr(c.ratioMarginPct),
@@ -119,6 +121,7 @@ function fromDraft(d: Draft): ValidationConfig {
     warnZ: n(d.warnZ),
     remeasureZ: n(d.remeasureZ),
     minSamples: n(d.minSamples),
+    minSexSamples: n(d.minSexSamples),
     sdFloorPct: n(d.sdFloorPct) / 100,
     sdFloorCm: n(d.sdFloorCm),
     ratioMarginPct: n(d.ratioMarginPct) / 100,
@@ -154,6 +157,7 @@ export function ValidationForm({ initial }: { initial: ValidationConfig }) {
           {num("warnZ", "주의 |z| 이상", "z", `기본 ${DEFAULT_CONFIG.warnZ}`)}
           {num("remeasureZ", "재측정 |z| 이상", "z", `기본 ${DEFAULT_CONFIG.remeasureZ}`)}
           {num("minSamples", "견종 통계 최소 표본", "건", `이보다 적으면 사이즈표로 대체 · 기본 ${DEFAULT_CONFIG.minSamples}`, "1")}
+          {num("minSexSamples", "같은 성별 비교 최소 표본", "건", `이보다 적으면 성별 구분 없이 비교 · 기본 ${DEFAULT_CONFIG.minSexSamples}`, "1")}
           {num("sizeGapWarn", "체중-사이즈 차이 경고", "단계", `기본 ${DEFAULT_CONFIG.sizeGapWarn}`, "1")}
           {num("sdFloorPct", "표준편차 하한 (평균 대비)", "%", "표본이 적을 때 과민 판정 방지")}
           {num("sdFloorCm", "표준편차 하한", "cm")}

@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipboardList, Download, Plus } from "lucide-react";
+import { ClipboardList, Download, Plus, ShieldCheck } from "lucide-react";
 import { listOrders } from "@/lib/server/repo";
 import { db } from "@/lib/server/supabase";
 import { STATUS_LABEL, STATUS_ORDER, type OrderStatus } from "@/lib/types";
 import { DESIGN_LABEL } from "@/lib/pattern";
 import { ButtonLink, cx, EmptyState, fmtDateTime, GradeBadge, PageHeader, StatusDot } from "@/components/ui";
-import type { Grade } from "@/lib/validation";
+import { countBlockedErrors, type Grade } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "주문" };
 export const dynamic = "force-dynamic";
@@ -29,10 +29,13 @@ const STATUS_TONE: Record<OrderStatus, "gray" | "primary" | "ok" | "warn" | "bad
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { status = "active" } = await searchParams;
-  const [orders, statusRows] = await Promise.all([
+  const [orders, statusRows, allMs] = await Promise.all([
     listOrders(status === "all" ? null : (status as OrderStatus | "active")),
     db().from("mlv_orders").select("status"),
+    // 1-2 측정 오류 사전 차단: 재측정 요청 후 값이 바뀐 주문 수
+    db().from("mlv_measurements").select("order_id, created_at, neck_cm, chest_cm, back_cm, validations:mlv_validations(grade, created_at)").limit(5000),
   ]);
+  const blocked = countBlockedErrors((allMs.data ?? []) as Parameters<typeof countBlockedErrors>[0]);
   const counts = new Map<string, number>();
   for (const r of (statusRows.data ?? []) as { status: OrderStatus }[]) {
     counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
@@ -69,6 +72,26 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           )
         }
       />
+
+      {blocked.flagged > 0 && (
+        <div className="mb-8 flex flex-wrap items-center gap-x-10 gap-y-4 border-b border-line pb-6">
+          <div className="flex items-center gap-4">
+            <span className="flex size-10 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <ShieldCheck className="size-5" aria-hidden />
+            </span>
+            <div>
+              <p className="text-xs text-muted">측정 오류 사전 차단</p>
+              <p className="text-2xl font-semibold tabular-nums">
+                {blocked.blocked}
+                <span className="ml-1 text-sm font-normal text-muted">건</span>
+              </p>
+            </div>
+          </div>
+          <p className="max-w-md text-[13px] leading-relaxed text-ink-soft">
+            검증이 재측정을 요청한 주문 {blocked.flagged}건 중 {blocked.blocked}건은 다시 잰 값이 달라졌어요 — 잘못 잰 치수로 옷을 만들기 전에 걸러낸 건수입니다.
+          </p>
+        </div>
+      )}
 
       <nav className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="상태 필터">
         {TABS.map((t) => {

@@ -104,6 +104,7 @@ export async function saveValidationConfig(cfg: ValidationConfig): Promise<Resul
     warnZ: n(cfg.warnZ),
     remeasureZ: n(cfg.remeasureZ),
     minSamples: Math.round(n(cfg.minSamples)),
+    minSexSamples: Math.round(n(cfg.minSexSamples ?? DEFAULT_CONFIG.minSexSamples)),
     sdFloorPct: n(cfg.sdFloorPct),
     sdFloorCm: n(cfg.sdFloorCm),
     ratioMarginPct: n(cfg.ratioMarginPct),
@@ -125,7 +126,7 @@ export async function saveValidationConfig(cfg: ValidationConfig): Promise<Resul
   }
   if (!finite(c.warnZ, 0.1, 10) || !finite(c.remeasureZ, 0.1, 10)) return { error: "z 기준은 0.1~10 사이로 입력해 주세요." };
   if (c.warnZ >= c.remeasureZ) return { error: "주의 기준은 재측정 기준보다 작아야 합니다." };
-  if (!finite(c.minSamples, 1, 1000)) return { error: "최소 표본 수는 1 이상이어야 합니다." };
+  if (!finite(c.minSamples, 1, 1000) || !finite(c.minSexSamples, 1, 1000)) return { error: "최소 표본 수는 1 이상이어야 합니다." };
   if (!finite(c.sdFloorPct, 0, 0.5) || !finite(c.sdFloorCm, 0, 10) || !finite(c.ratioMarginPct, 0, 0.5)) return { error: "표준편차 하한·경계 폭 값을 확인해 주세요." };
   if (!finite(c.sizeGapWarn, 1, 7)) return { error: "사이즈 단계 차이는 1~7 사이로 입력해 주세요." };
   for (const [lo, hi] of [c.globalRatio.chestNeck, c.globalRatio.backChest]) {
