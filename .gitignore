@@ -57,3 +57,5 @@ next-env.d.ts
 /docs/~$*
 /*.png
 .demo-orders.json
+/docs/screens/*
+!/docs/screens/.gitkeep

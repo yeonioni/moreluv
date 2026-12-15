@@ -10,7 +10,8 @@
 //   (선택) FIT_PHOTO=/절대/경로/강아지.jpg  — OPENAI_API_KEY 가 있는 서버에서만 1-3 을 찍는다
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import sharp from "sharp";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +32,8 @@ const saved = [];
 const skipped = [];
 const shot = async (page, name, opts = {}) => {
   const file = path.join(OUT, name);
+  // Next 개발 모드 표시(N 배지)는 캡처에서 숨김
+  await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
   await page.waitForTimeout(400); // 폰트·전환 애니메이션
   await page.screenshot({ path: file, ...opts });
   saved.push(name);
@@ -64,6 +67,11 @@ try {
     await page.getByRole("button", { name: "다음", exact: true }).click();
     await page.waitForTimeout(800);
     await shot(page, "1-1_part.png");
+    // 다음 부위(가슴둘레) — 포메라니안 견종 팁이 보이는 화면
+    await page.locator('input[type="number"]').first().fill("24");
+    await page.getByRole("button", { name: "다음 부위" }).click();
+    await page.waitForTimeout(800);
+    await shot(page, "1-1_part-breed-tip.png");
     await ctx.close();
   }
 
@@ -106,8 +114,11 @@ try {
     writeFileSync(pdfFile, await pdf.body());
     saved.push("2-3_pattern-a4.pdf");
     if (process.platform === "darwin") {
-      // macOS 기본 sips 로 첫 장을 PNG 로 (머리글의 '적용된 보정' 줄 확인용)
-      execFileSync("sips", ["-s", "format", "png", "-Z", "2400", pdfFile, "--out", path.join(OUT, "2-3_pdf-preview.png")], { stdio: "ignore" });
+      // macOS 기본 sips 로 첫 장을 PNG 로 (머리글의 '적용된 보정' 줄 확인용) → 투명 배경을 흰색으로
+      const raw = path.join(OUT, ".pdf-preview-raw.png");
+      execFileSync("sips", ["-s", "format", "png", "-Z", "2400", pdfFile, "--out", raw], { stdio: "ignore" });
+      await sharp(raw).flatten({ background: "#ffffff" }).toFile(path.join(OUT, "2-3_pdf-preview.png"));
+      rmSync(raw);
       saved.push("2-3_pdf-preview.png");
     }
   } else skipped.push(`2-3 PDF (${pdf.status()})`);
