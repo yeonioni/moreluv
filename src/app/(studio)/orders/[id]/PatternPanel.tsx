@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Download, Minus, Plus, Ruler } from "lucide-react";
+import { Download, Minus, Plus, Ruler } from "lucide-react";
 import { Button, Chips, cx, Section, Select } from "@/components/ui";
 import { AppliedChips } from "@/components/studio/adjust";
 import type { Applied } from "@/lib/adjust";
@@ -14,7 +14,6 @@ export function PatternPanel({
   petId,
   design,
   foreleg,
-  computedRows,
   nearest,
   ruleVersion,
   adjustVersion,
@@ -26,7 +25,6 @@ export function PatternPanel({
   petId: string;
   design: Design;
   foreleg: "narrow" | "wide" | null;
-  computedRows: { key: string; label: string; col?: string; value: number }[];
   nearest: string;
   ruleVersion: number;
   adjustVersion: number;
@@ -159,23 +157,6 @@ export function PatternPanel({
       {err && <p className="mt-2 text-[13px] text-bad">{err}</p>}
       <p className="mt-2 text-xs text-muted">인쇄할 때 &apos;실제 크기(100%)&apos;로 출력하고, 10cm 사각형을 자로 확인하세요.</p>
 
-      <details className="group mt-8">
-        <summary className="flex cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-ink-soft hover:text-ink">
-          <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
-          계산된 패턴 치수 {computedRows.length}개
-        </summary>
-        <dl className="mt-4 grid gap-x-10 text-sm sm:grid-cols-2">
-          {computedRows.map((r) => (
-            <div key={r.key} className="flex items-baseline justify-between gap-4 border-t border-line py-2">
-              <dt className="text-ink-soft">
-                {r.col && <span className="mr-2 font-mono text-xs text-muted">{r.col}</span>}
-                {r.label}
-              </dt>
-              <dd className="font-medium tabular-nums">{r.value.toFixed(2)}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
     </Section>
   );
 }

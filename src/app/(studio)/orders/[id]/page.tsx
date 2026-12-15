@@ -11,6 +11,7 @@ import { COAT_LABEL, SOURCE_LABEL, STATUS_LABEL, STATUS_ORDER } from "@/lib/type
 import { cx, EmptyState, fmtDateTime, GradeBadge, PageHeader, Section } from "@/components/ui";
 import { ValidationPanel } from "./ValidationPanel";
 import { PatternPanel } from "./PatternPanel";
+import { SizingPanel } from "./SizingPanel";
 import { FittingPanel, LinkBox, StatusPanel } from "./SidePanels";
 
 export const metadata: Metadata = { title: "주문 상세" };
@@ -60,15 +61,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const url = `${base.replace(/\/$/, "")}/m/${o.measure_token}`;
   const days = daysLeft(o.measure_token_expires_at);
 
-  let computedRows: { key: string; label: string; col?: string; value: number }[] = [];
   let nearest = "-";
   let adj: AdjustResult | null = null;
   if (final) {
     const body = { N: Number(final.neck_cm), C: Number(final.chest_cm), B: Number(final.back_cm) };
     // 엑셀 계산 → 보정 규칙 (패턴 입력과 같은 값)
     adj = applyAdjust(body, adjustContextOf(o, o.fabric), adjustV.rules, { ruleset: rule.rules, params: rule.pattern_params });
-    const c = adj.after;
-    computedRows = rule.rules.rules.map((r) => ({ key: r.key, label: r.label, col: r.col, value: c[r.key] }));
     nearest = nearestSize(body).row.size;
   }
   const breed = o.pet.breed?.name_ko ?? o.pet.breed_text;
@@ -116,13 +114,24 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <ValidationPanel orderId={o.id} validation={latestV} measurement={latest} canProceed={o.status === "validate"} decided={!!latestV.decision || afterPattern} />
           ) : null}
 
+          {final && adj && (
+            <SizingPanel
+              orderId={o.id}
+              adjust={adj}
+              ruleset={rule.rules}
+              ruleVersion={rule.version}
+              adjustVersion={adjustV.version}
+              nearest={nearest}
+              weightKg={Number(final.weight_kg)}
+            />
+          )}
+
           {afterPattern && final && (
             <PatternPanel
               orderId={o.id}
               petId={o.pet.id}
               design={o.design}
               foreleg={o.pet.foreleg_type}
-              computedRows={computedRows}
               nearest={nearest}
               ruleVersion={rule.version}
               adjustVersion={adjustV.version}
