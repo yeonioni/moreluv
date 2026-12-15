@@ -137,7 +137,16 @@ try {
         await btn.click();
         await fit.getByText("만드는 중").waitFor({ state: "detached", timeout: 200_000 }).catch(() => {});
       }
+      await page.reload();
     }
+    // 결과 목록(원본·AI 미리보기)이 화면 위에 오도록 맞추고, 이미지가 다 뜰 때까지 기다린다
+    const panel = page.locator("section", { has: page.locator("h2", { hasText: "가상 피팅 미리보기" }) }).first();
+    await panel.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 24 }));
+    await page.waitForFunction(
+      (el) => [...el.querySelectorAll("img")].every((i) => i.complete && i.naturalWidth > 0),
+      await panel.elementHandle(),
+      { timeout: 30_000 },
+    ).catch(() => {});
     await shot(page, "1-3_fitting.png");
   }
   await ctx.close();
