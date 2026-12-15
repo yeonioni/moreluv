@@ -1,26 +1,96 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* PRD §5.1 몰럽 스토어 톤 — 로고에서 추출한 컬러 토큰 */
+@theme {
+  --color-brand-pink: #e7c8d3;
+  --color-brand-pink-soft: #f6e9ee;
+  --color-brand-beige: #f0dfcd;
+  --color-brand-beige-soft: #f8efe6;
+  --color-brand-butter: #efe9bd;
+  --color-ink: #454243;
+  --color-ink-soft: #6f6a6b;
+  --color-muted: #8a8586;
+  --color-line: #e6e1df;
+  --color-primary: #a24d6b;
+  --color-primary-dark: #8a3f5a;
+  --color-bg: #fffbf7;
+  --color-photo: #f2f1f0;
+  --color-ok: #3f8f6b;
+  --color-warn: #c98a1a;
+  --color-bad: #c2413b;
+  /* 내부 스튜디오 중립 토큰 (docs/design.md) */
+  --color-canvas: #faf9f8;
+  --color-sidebar: #f4f2f1;
+  --color-surface: #ffffff;
+  --color-subtle: #f4f2f1;
+  --color-line-strong: #d6d0ce;
+  --color-primary-soft: #f6e9ee;
+  --color-on-primary: #ffffff;
+  --font-sans: var(--font-pretendard), "Apple SD Gothic Neo", system-ui, sans-serif;
+  --radius-card: 16px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html {
+  color: var(--color-ink);
 }
 
+/* 내부 스튜디오: 글자 대비를 한 단계 진하게 */
+.studio {
+  --color-ink: #2b2829;
+  --color-ink-soft: #5e595a;
+  --color-muted: #8e8889;
+  --color-line: #e8e4e2;
+  color: var(--color-ink);
+  background: var(--color-canvas);
+}
+
+/* 다크모드 — 스튜디오 범위만 (보호자 화면은 브랜드 톤 고정). 순수 검정 금지, 그림자 대신 구분선 */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  .studio {
+    color-scheme: dark;
+    --color-canvas: #161416;
+    --color-sidebar: #1b191b;
+    --color-surface: #211e21;
+    --color-subtle: #29262a;
+    --color-line: #322e32;
+    --color-line-strong: #46414a;
+    --color-ink: #eeeaeb;
+    --color-ink-soft: #bdb7b9;
+    --color-muted: #8c8688;
+    --color-primary: #d98aa7;
+    --color-primary-dark: #e6a3bb;
+    --color-primary-soft: #3a2430;
+    --color-on-primary: #1b191b;
+    --color-photo: #29262a;
+    --color-bg: #161416;
+    --color-brand-pink: #4a2c3a;
+    --color-brand-pink-soft: #2e2228;
+    --color-brand-beige-soft: #2a2520;
+    --color-brand-butter: #3a3620;
+    --color-ok: #6cc59d;
+    --color-warn: #e3ad4f;
+    --color-bad: #ee7a73;
   }
 }
 
+/* 포커스 링 통일 */
+.studio :focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #fff;
+  color: var(--color-ink);
+  font-feature-settings: "tnum";
+  -webkit-tap-highlight-color: transparent;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
 }

@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,3 +40,19 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 발표 자료·영상·사진 (커밋 안 함)
+/Claude outputs/
+/docs/_ppt_work/
+/docs/demo/
+/docs/발표자료용 비디오/
+/docs/사진_비율변경/
+/docs/guides_src/
+/docs/*.pptx
+/docs/*.pdf
+/docs/*.mp4
+/docs/*.gif
+/docs/*.zip
+/docs/*.HEIC
+/docs/~$*
+/*.png
