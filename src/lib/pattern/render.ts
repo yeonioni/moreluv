@@ -18,7 +18,7 @@ import { EDGE_LABEL, type EdgeKind, type PieceDef, type TshirtDraft } from "./ts
 export type SeamConfig = Record<Exclude<EdgeKind, "fold">, number>;
 export const DEFAULT_SEAMS: SeamConfig = { neck: 1, shoulder: 1, armhole: 1, side: 1, hem: 1 };
 
-export type Style = "cut" | "finish" | "fold" | "guide" | "grain" | "notch" | "box";
+export type Style = "cut" | "finish" | "fold" | "guide" | "grain" | "notch" | "box" | "before";
 export type Prim =
   | { t: "path"; d: string; style: Style; close?: boolean; pts: Pt[] }
   | {
@@ -42,6 +42,7 @@ export const STYLE: Record<Style, { width: number; color: string; dash?: number[
   grain: { width: 0.35, color: "#454243" },
   notch: { width: 0.5, color: "#454243" },
   box: { width: 0.35, color: "#454243" },
+  before: { width: 0.35, color: "#A9A4A5", dash: [1.6, 1.0] }, // 보정 전 외곽선 (겹쳐 보기, 회색 점선)
 };
 
 export type SheetMeta = {
@@ -209,7 +210,9 @@ export function layoutSheet(blocks: Block[], opts: { showDims?: boolean; gap?: n
       const title = [b.meta.orderNo && `주문 ${b.meta.orderNo}`, b.meta.petName, b.meta.breed, b.meta.design].filter(Boolean).join(" · ");
       prims.push({ t: "text", x: margin, y: y + 0.6, text: title, size: 0.6, bold: true });
       if (b.meta.sizeNote) prims.push({ t: "text", x: margin, y: y + 1.4, text: b.meta.sizeNote, size: 0.42, muted: true });
-      y += 2.4;
+      // 2-2 적용된 보정 한 줄 (PDF 머리글)
+      if (b.meta.adjustNote) prims.push({ t: "text", x: margin, y: y + 2.1, text: b.meta.adjustNote, size: 0.42, bold: true });
+      y += b.meta.adjustNote ? 3.1 : 2.4;
     }
     let x = margin;
     let rowH = 0;
@@ -244,6 +247,49 @@ export function draftView(draft: TshirtDraft): { prims: Prim[]; box: BBox } {
     prims.push(path(pts, piece.key === "back" ? "cut" : "finish", true));
   }
   const all = prims.flatMap((p) => (p.t === "path" ? p.pts : []));
+  return { prims, box: bbox(all) };
+}
+
+/** 조각 외곽선(완성선) 점 목록 */
+function outlineOf(piece: PieceDef): Pt[] {
+  let cur = piece.start;
+  const pts: Pt[] = [];
+  for (const e of piece.edges) {
+    const p = flatten(cur, e.segs);
+    pts.push(...p.slice(0, -1));
+    cur = p[p.length - 1];
+  }
+  return pts;
+}
+
+/**
+ * 2-3 보정 전/후 겹쳐 보기 — 조각별로 같은 좌표계에서 보정 전(회색 점선)과 보정 후(실선)를 겹친다.
+ * 발표 캡처용으로도 쓰므로 범례와 조각 이름을 함께 그린다.
+ */
+export function overlayView(before: TshirtDraft, after: TshirtDraft, opts: { gap?: number } = {}): { prims: Prim[]; box: BBox } {
+  const gap = opts.gap ?? 3;
+  const prims: Prim[] = [];
+  let x = 0;
+  const top = 3.2; // 범례 영역
+  prims.push(path([pt(0, 0.6), pt(2.5, 0.6)], "cut"));
+  prims.push({ t: "text", x: 3, y: 0.8, text: "보정 후 (패턴에 쓰는 선)", size: 0.6 });
+  prims.push(path([pt(0, 1.8), pt(2.5, 1.8)], "before"));
+  prims.push({ t: "text", x: 3, y: 2.0, text: "보정 전 (엑셀 계산값 그대로)", size: 0.6, muted: true });
+  after.pieces.forEach((pa, i) => {
+    const pb = before.pieces[i];
+    const a = outlineOf(pa);
+    // 배판은 배 중심선(골, x=AN)에 맞춰 겹친다 — 둘레 보정으로 AN 이 바뀌어도 기준선이 같도록
+    const shift = pa.key === "belly" ? (after.dims.AN ?? 0) - (before.dims.AN ?? 0) : 0;
+    const b = pb ? outlineOf(pb).map((q) => pt(q.x + shift, q.y)) : [];
+    const box = bbox([...a, ...b]);
+    const d = pt(x - box.minX, top + 1 - box.minY);
+    const mv = (ps: Pt[]) => ps.map((q) => add(q, d));
+    if (b.length) prims.push(path(mv(b), "before", true));
+    prims.push(path(mv(a), "cut", true));
+    prims.push({ t: "text", x: x, y: top + 0.4, text: pa.name, size: 0.6, bold: true });
+    x += box.maxX - box.minX + gap;
+  });
+  const all = prims.flatMap((p) => (p.t === "path" ? p.pts : [pt(p.x, p.y)]));
   return { prims, box: bbox(all) };
 }
 

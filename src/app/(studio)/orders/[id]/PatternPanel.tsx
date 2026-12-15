@@ -35,7 +35,7 @@ export function PatternPanel({
   fabrics: { id: string; name: string }[];
 }) {
   const router = useRouter();
-  const [view, setView] = useState<"sheet" | "draft">("sheet");
+  const [view, setView] = useState<"sheet" | "draft" | "overlay">("sheet");
   const [dims, setDims] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [format, setFormat] = useState<PdfFormat>("a4");
@@ -108,6 +108,7 @@ export function PatternPanel({
               [
                 ["sheet", "재단 도면"],
                 ["draft", "제도 보기"],
+                ["overlay", "보정 전/후"],
               ] as const
             ).map(([k, l]) => (
               <button
@@ -136,6 +137,11 @@ export function PatternPanel({
             </Button>
           </div>
         </div>
+        {view === "overlay" && (
+          <p className="border-b border-line bg-surface px-3 py-2 text-xs text-muted">
+            {applied.length ? "회색 점선 = 보정 전(엑셀 계산값), 실선 = 보정 후(패턴에 쓰는 선)" : "적용된 보정이 없어 두 선이 같습니다"}
+          </p>
+        )}
         {/* 도면은 종이 — 다크모드에서도 흰 배경 유지 */}
         <div className={cx("max-h-[70vh] overflow-auto bg-white transition-opacity", pending && "opacity-50")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
