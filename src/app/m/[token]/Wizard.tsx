@@ -17,6 +17,7 @@ import {
   type SubmitResult,
 } from "./shared";
 import { Hearts, PhotoCard, StatusScreen } from "./Screens";
+import { FitPreview } from "./FitPreview";
 
 type OpenView = Extract<CustomerView, { kind: "open" }>;
 type Screen = "intro" | "checklist" | "basic" | "part" | "confirm" | "submitting" | "remeasure" | "done" | "thanks";
@@ -598,6 +599,11 @@ export function Wizard({ token, view }: { token: string; view: OpenView }) {
       }
     >
       <Hearts className="mx-auto mt-5 h-5 w-10 opacity-70" />
+      {view.fitting?.enabled && (
+        <div className="mt-6">
+          <FitPreview endpoint={`/api/m/${encodeURIComponent(token)}/fit`} fabrics={view.fitting.fabrics} left={view.fitting.left} petName={view.petName} />
+        </div>
+      )}
     </StatusScreen>
   );
 }

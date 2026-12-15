@@ -10,11 +10,14 @@ import {
   WEIGHT_RANGE,
   type BreedTip,
   type CustomerView,
+  type FittingView,
   type PhotoResult,
   type PublicGuide,
   type SubmitBody,
   type SubmitResult,
 } from "@/app/m/[token]/shared";
+import { fittingEnabled, previewsLeft } from "./fitting";
+import { listFabrics } from "./repo";
 import { ImageError, newObjectName, putObject, sanitizeImage, signedUrls } from "./image";
 
 // 보호자 측정 링크(F10) 서버 로직. 주문 id 는 절대 클라이언트에서 받지 않고 항상 토큰으로 찾는다.
@@ -181,6 +184,16 @@ const extraParts = (m: Measurement | null): Record<string, number> => {
   return p && typeof p === "object" ? p : {};
 };
 
+/** 1-3 가상 피팅 — OPENAI_API_KEY 가 없으면 null (버튼 숨김) */
+async function fittingView(orderId: string): Promise<FittingView | null> {
+  if (!fittingEnabled()) return null;
+  return {
+    enabled: true,
+    left: await previewsLeft(orderId),
+    fabrics: (await listFabrics({ activeOnly: true })).map((f) => ({ id: f.id, name: f.name, swatch: f.swatch })),
+  };
+}
+
 /** 보호자 화면에 보여줄 요약. 내부 판정 수치(z-score 등)·연락처는 넣지 않는다. */
 export async function customerView(token: string): Promise<CustomerView> {
   const r = await resolveToken(token);
@@ -190,7 +203,7 @@ export async function customerView(token: string): Promise<CustomerView> {
   if (o.status === "canceled") return { kind: "closed", petName: o.pet.name, submittedAt: o.customer_submitted_at };
   const [ms, guides, tips] = await Promise.all([measurementsOf(o.id), activeGuides(), activeTips()]);
   const st = customerState(o, ms);
-  if (st.closed) return { kind: "closed", petName: o.pet.name, submittedAt: o.customer_submitted_at };
+  if (st.closed) return { kind: "closed", petName: o.pet.name, submittedAt: o.customer_submitted_at, fitting: o.customer_submitted_at ? await fittingView(o.id) : null };
   const anyM = st.latest ?? ms[ms.length - 1] ?? null;
   const values: Partial<Record<string, number>> = st.latest
     ? { neck: Number(st.latest.neck_cm), chest: Number(st.latest.chest_cm), back: Number(st.latest.back_cm), ...extraParts(st.latest) }
@@ -210,7 +223,7 @@ export async function customerView(token: string): Promise<CustomerView> {
     message: st.phase === "remeasure" ? (st.latestValidation?.customer_message ?? null) : null,
     remeasureLeft: st.remeasureLeft,
     tips,
-    fitting: null,
+    fitting: await fittingView(o.id),
   };
 }
 

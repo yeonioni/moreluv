@@ -144,3 +144,17 @@ export async function saveValidationConfig(cfg: ValidationConfig): Promise<Resul
 export async function resetValidationConfig(): Promise<Result> {
   return saveValidationConfig(DEFAULT_CONFIG);
 }
+
+/** 1-3 가상 피팅 주문당 생성 횟수 */
+export async function saveFitConfig(maxPerOrder: number): Promise<Result> {
+  const actor = await requireStaff();
+  const n = Math.round(Number(maxPerOrder));
+  if (!finite(n, 0, 20)) return { error: "생성 횟수는 0~20 사이로 입력해 주세요." };
+  try {
+    await putSetting("fit_preview", { maxPerOrder: n }, actor);
+    revalidatePath("/settings");
+    return { ok: `주문당 ${n}회로 저장했습니다.` };
+  } catch (e) {
+    return { error: errMsg(e) };
+  }
+}

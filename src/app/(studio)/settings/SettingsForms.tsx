@@ -4,7 +4,7 @@ import { Button, ErrorText, Field, Note, NumInput } from "@/components/ui";
 import { DEFAULT_SEAMS, EDGE_LABEL, type SeamConfig } from "@/lib/pattern";
 import { DEFAULT_CONFIG, PART_LABEL, PARTS, type Coat, type ValidationConfig } from "@/lib/validation";
 import { COAT_LABEL } from "@/lib/types";
-import { activateRuleVersion, resetValidationConfig, saveSeams, saveValidationConfig, type Result } from "./actions";
+import { activateRuleVersion, resetValidationConfig, saveFitConfig, saveSeams, saveValidationConfig, type Result } from "./actions";
 
 function useRun() {
   const [res, setRes] = useState<Result>({});
@@ -234,6 +234,38 @@ export function ValidationForm({ initial }: { initial: ValidationConfig }) {
           기본값으로 되돌리기
         </Button>
       </div>
+      {msg}
+    </form>
+  );
+}
+
+export function FitConfigForm({ initial, enabled, model }: { initial: number; enabled: boolean; model: string }) {
+  const [v, setV] = useState(String(initial));
+  const { run, pending, msg, clear } = useRun();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => saveFitConfig(Number(v)));
+      }}
+      className="flex flex-wrap items-end gap-4"
+    >
+      <Field label="주문당 생성 횟수" hint="같은 사진·디자인·원단으로 다시 만들면 저장된 이미지를 써서 횟수가 줄지 않아요">
+        <NumInput
+          unit="회"
+          step="1"
+          value={v}
+          onChange={(e) => {
+            clear();
+            setV(e.target.value);
+          }}
+          className="w-32"
+        />
+      </Field>
+      <Button type="submit" disabled={pending}>
+        저장
+      </Button>
+      <p className="w-full text-xs text-muted">{enabled ? `이미지 모델 ${model} (OPENAI_IMAGE_MODEL)` : "OPENAI_API_KEY가 없어 가상 피팅 버튼이 숨겨져 있습니다."}</p>
       {msg}
     </form>
   );

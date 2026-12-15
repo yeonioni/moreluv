@@ -3,6 +3,7 @@ import { customerView } from "@/lib/server/customer";
 import type { CustomerView } from "./shared";
 import { Wizard } from "./Wizard";
 import { Shell, StatusScreen } from "./Screens";
+import { FitPreview } from "./FitPreview";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "우리 아이 치수 재기", robots: { index: false, follow: false } };
@@ -45,7 +46,13 @@ export default async function MeasurePage({ params }: { params: Promise<{ token:
           title={view.submittedAt ? "치수를 잘 받았어요" : "이 링크는 더 이상 입력할 수 없어요"}
           desc={view.submittedAt ? `${view.petName}의 옷 제작이 진행 중이에요. 궁금한 점은 몰럽으로 문의해 주세요.` : "주문 상태가 바뀌어 입력이 닫혔어요. 몰럽으로 문의해 주세요."}
           photo={!!view.submittedAt}
-        />
+        >
+          {view.fitting?.enabled && (
+            <div className="mt-6">
+              <FitPreview endpoint={`/api/m/${encodeURIComponent(token)}/fit`} fabrics={view.fitting.fabrics} left={view.fitting.left} petName={view.petName} />
+            </div>
+          )}
+        </StatusScreen>
       </Shell>
     );
   }

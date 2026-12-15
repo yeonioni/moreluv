@@ -7,7 +7,9 @@ import { getActiveRules, getRuleVersion, getSeams, getValidationConfig } from "@
 import { DEFAULT_PATTERN_PARAMS } from "@/lib/pattern";
 import type { RuleVersion } from "@/lib/types";
 import { RuleEditor } from "./RuleEditor";
-import { ActivateButton, SeamsForm, ValidationForm } from "./SettingsForms";
+import { ActivateButton, FitConfigForm, SeamsForm, ValidationForm } from "./SettingsForms";
+import { ReviewBadge } from "@/components/studio/adjust";
+import { fittingEnabled, getFitConfig, imageModel } from "@/lib/server/fitting";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "공식·설정" };
@@ -29,6 +31,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     getSeams(),
     getValidationConfig(),
   ]);
+  const fitCfg = await getFitConfig();
   const activeParams = { ...DEFAULT_PATTERN_PARAMS, ...active.pattern_params };
   const baseParams = { ...DEFAULT_PATTERN_PARAMS, ...base.pattern_params };
 
@@ -98,6 +101,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <Section title="실측 검증 기준">
         <ValidationForm initial={cfg} />
+      </Section>
+
+      <Section
+        title={
+          <span className="flex items-center gap-2">
+            가상 피팅 (MVP) <ReviewBadge />
+          </span>
+        }
+      >
+        <FitConfigForm initial={fitCfg.maxPerOrder} enabled={fittingEnabled()} model={imageModel()} />
       </Section>
     </>
   );

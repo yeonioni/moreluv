@@ -13,6 +13,8 @@ import { ValidationPanel } from "./ValidationPanel";
 import { PatternPanel } from "./PatternPanel";
 import { SizingPanel } from "./SizingPanel";
 import { MeasurePhotos } from "./MeasurePhotos";
+import { FitPanel } from "./FitPanel";
+import { fittingEnabled, getFitConfig, listPreviews, previewsLeft } from "@/lib/server/fitting";
 import { signedUrls } from "@/lib/server/image";
 import { FittingPanel, LinkBox, StatusPanel } from "./SidePanels";
 
@@ -74,6 +76,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   // 1-1 측정 사진: 사진이 있는 가장 최근 실측
   const photoM = [...o.measurements].reverse().find((m) => Object.keys((m.extra as { photos?: object })?.photos ?? {}).length > 0) ?? null;
   const photoUrls = photoM ? await signedUrls(Object.values((photoM.extra as { photos: Record<string, string> }).photos)) : {};
+  // 1-3 가상 피팅 (키 없으면 생성 숨김, 저장된 결과만)
+  const fitOn = fittingEnabled();
+  const [previews, fitLeft, fitCfg] = await Promise.all([listPreviews(o.id), previewsLeft(o.id), getFitConfig()]);
   const breed = o.pet.breed?.name_ko ?? o.pet.breed_text;
   const meta = [o.order_no, o.pet.owner_name, o.pet.owner_contact, o.pet.coat && COAT_LABEL[o.pet.coat], o.pet.sex && (o.pet.sex === "m" ? "남아" : "여아"), DESIGN_LABEL[o.design], o.fabric && `${o.fabric.name}${o.fabric.stretch_type ? ` (${STRETCH_LABEL[o.fabric.stretch_type]})` : ""}`].filter(Boolean);
   const showLink = !!o.measure_token && ["input", "validate"].includes(o.status);
@@ -143,6 +148,19 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               ruleVersion={rule.version}
               adjustVersion={adjustV.version}
               applied={adj?.applied ?? []}
+              fabricId={o.fabric_id ?? null}
+              fabrics={fabrics.map((f) => ({ id: f.id, name: f.name }))}
+            />
+          )}
+
+          {(fitOn || previews.length > 0) && (
+            <FitPanel
+              orderId={o.id}
+              enabled={fitOn}
+              previews={previews}
+              left={fitLeft}
+              max={fitCfg.maxPerOrder}
+              design={o.design}
               fabricId={o.fabric_id ?? null}
               fabrics={fabrics.map((f) => ({ id: f.id, name: f.name }))}
             />

@@ -37,10 +37,12 @@ export const CHECKLIST = [
   { key: "twice", title: "2번 재서 비교하기", desc: "다르면 한 번 더 — 비슷한 값을 입력" },
 ] as const;
 
+export type FittingView = { enabled: boolean; left: number; fabrics: { id: string; name: string; swatch: string | null }[] };
+
 export type CustomerView =
   | { kind: "invalid" }
   | { kind: "expired"; petName: string }
-  | { kind: "closed"; petName: string; submittedAt: string | null }
+  | { kind: "closed"; petName: string; submittedAt: string | null; fitting?: FittingView | null }
   | {
       kind: "open";
       petName: string;
@@ -60,7 +62,7 @@ export type CustomerView =
       /** 견종별 측정 팁 전체 (클라이언트에서 입력한 견종으로 고름) */
       tips: BreedTip[];
       /** 1-3 가상 피팅 (OPENAI_API_KEY 있을 때만) */
-      fitting: { enabled: boolean; left: number; fabrics: { id: string; name: string; swatch: string | null }[] } | null;
+      fitting: FittingView | null;
     };
 
 export type SubmitBody = {
