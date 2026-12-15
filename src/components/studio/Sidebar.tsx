@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BookOpen, ClipboardList, Dog, LogOut, Menu, Plus, Printer, SlidersHorizontal, X } from "lucide-react";
+import { BookOpen, ClipboardList, Dog, LogOut, Menu, Plus, Printer, Scissors, Shirt, SlidersHorizontal, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { logout } from "@/app/login/actions";
 
@@ -52,6 +52,8 @@ function Panel({ staff, pending, onNavigate }: { staff: string; pending: number;
   const data: Item[] = [{ href: "/breeds", label: "견종 DB", icon: Dog }];
   const settings: Item[] = [
     { href: "/settings", label: "공식·패턴 설정", icon: SlidersHorizontal, match: (p) => p === "/settings" },
+    { href: "/settings/adjust", label: "보정 규칙", icon: Scissors },
+    { href: "/settings/fabrics", label: "원단", icon: Shirt },
     { href: "/settings/guides", label: "측정 가이드", icon: BookOpen },
   ];
   return (

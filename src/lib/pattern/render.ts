@@ -50,6 +50,7 @@ export type SheetMeta = {
   breed?: string;
   design?: string;
   sizeNote?: string; // 예: "목 30 · 가슴 42 · 등 37 (가까운 기성: 2XL)"
+  adjustNote?: string; // 예: "적용된 보정: 수컷 · 배판 밑단 −2cm / 장모 · 가슴 +1cm"
   ruleVersion?: string;
 };
 

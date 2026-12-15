@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Link2 } from "lucide-react";
-import { finalMeasurement, getOrderFull, getRuleVersion } from "@/lib/server/repo";
+import { adjustContextOf, finalMeasurement, getAdjustVersion, getOrderFull, getRuleVersion, listFabrics } from "@/lib/server/repo";
+import { applyAdjust, STRETCH_LABEL, type AdjustResult } from "@/lib/adjust";
 import { linkMessage } from "@/lib/server/llm";
-import { computeSizes, nearestSize } from "@/lib/sizing";
+import { nearestSize } from "@/lib/sizing";
 import { DESIGN_LABEL } from "@/lib/pattern";
 import { COAT_LABEL, SOURCE_LABEL, STATUS_LABEL, STATUS_ORDER } from "@/lib/types";
 import { cx, EmptyState, fmtDateTime, GradeBadge, PageHeader, Section } from "@/components/ui";
@@ -54,21 +55,24 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const latestV = latest?.validations[latest.validations.length - 1] ?? null;
   const final = finalMeasurement(o);
   const afterPattern = ["pattern", "printed", "made", "fitted"].includes(o.status);
-  const rule = await getRuleVersion(o.rule_version_id);
+  const [rule, adjustV, fabrics] = await Promise.all([getRuleVersion(o.rule_version_id), getAdjustVersion(o.adjust_version_id ?? null), listFabrics({ activeOnly: true })]);
   const base = process.env.APP_URL ?? "http://localhost:3000";
   const url = `${base.replace(/\/$/, "")}/m/${o.measure_token}`;
   const days = daysLeft(o.measure_token_expires_at);
 
   let computedRows: { key: string; label: string; col?: string; value: number }[] = [];
   let nearest = "-";
+  let adj: AdjustResult | null = null;
   if (final) {
     const body = { N: Number(final.neck_cm), C: Number(final.chest_cm), B: Number(final.back_cm) };
-    const c = computeSizes(body, rule.rules);
+    // 엑셀 계산 → 보정 규칙 (패턴 입력과 같은 값)
+    adj = applyAdjust(body, adjustContextOf(o, o.fabric), adjustV.rules, { ruleset: rule.rules, params: rule.pattern_params });
+    const c = adj.after;
     computedRows = rule.rules.rules.map((r) => ({ key: r.key, label: r.label, col: r.col, value: c[r.key] }));
     nearest = nearestSize(body).row.size;
   }
   const breed = o.pet.breed?.name_ko ?? o.pet.breed_text;
-  const meta = [o.order_no, o.pet.owner_name, o.pet.owner_contact, o.pet.coat && COAT_LABEL[o.pet.coat], o.pet.sex && (o.pet.sex === "m" ? "남아" : "여아"), DESIGN_LABEL[o.design]].filter(Boolean);
+  const meta = [o.order_no, o.pet.owner_name, o.pet.owner_contact, o.pet.coat && COAT_LABEL[o.pet.coat], o.pet.sex && (o.pet.sex === "m" ? "남아" : "여아"), DESIGN_LABEL[o.design], o.fabric && `${o.fabric.name}${o.fabric.stretch_type ? ` (${STRETCH_LABEL[o.fabric.stretch_type]})` : ""}`].filter(Boolean);
   const showLink = !!o.measure_token && ["input", "validate"].includes(o.status);
 
   return (
@@ -113,7 +117,19 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           ) : null}
 
           {afterPattern && final && (
-            <PatternPanel orderId={o.id} petId={o.pet.id} design={o.design} foreleg={o.pet.foreleg_type} computedRows={computedRows} nearest={nearest} ruleVersion={rule.version} />
+            <PatternPanel
+              orderId={o.id}
+              petId={o.pet.id}
+              design={o.design}
+              foreleg={o.pet.foreleg_type}
+              computedRows={computedRows}
+              nearest={nearest}
+              ruleVersion={rule.version}
+              adjustVersion={adjustV.version}
+              applied={adj?.applied ?? []}
+              fabricId={o.fabric_id ?? null}
+              fabrics={fabrics.map((f) => ({ id: f.id, name: f.name }))}
+            />
           )}
 
           {o.measurements.length > 0 && (

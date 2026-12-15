@@ -61,6 +61,8 @@ export type Order = {
   design: Design;
   status: OrderStatus;
   rule_version_id: string | null;
+  adjust_version_id: string | null;
+  fabric_id: string | null;
   voc: string | null;
   measure_token: string | null;
   measure_token_expires_at: string | null;
@@ -157,4 +159,29 @@ export type RuleVersion = {
   note: string | null;
   created_by: string | null;
   created_at: string;
+};
+
+export type AdjustVersion = {
+  id: string | null; // null = DB 미적용(마이그레이션 전) 기본 규칙
+  version: number;
+  rules: import("./adjust").AdjustRuleSet;
+  is_active: boolean;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type Fabric = {
+  id: string;
+  name: string;
+  stretch_type: import("./adjust").StretchType | null;
+  stretch_x: number | null; // 가로 신축률 %
+  stretch_y: number | null;
+  thickness: string | null;
+  color_desc: string | null;
+  pattern_desc: string | null;
+  swatch: string | null;
+  is_active: boolean;
+  needs_review: boolean;
+  note: string | null;
 };

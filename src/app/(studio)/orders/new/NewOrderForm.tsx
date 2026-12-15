@@ -1,16 +1,19 @@
 "use client";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { Link2, PenLine, Search } from "lucide-react";
-import { Button, Card, Chips, cx, ErrorText, Field, Input, NumInput, Section, Textarea } from "@/components/ui";
+import { Button, Card, Chips, cx, ErrorText, Field, Input, NumInput, Section, Select, Textarea } from "@/components/ui";
+import { STRETCH_LABEL, type StretchType } from "@/lib/adjust";
 import { DESIGN_LABEL, SUPPORTED_DESIGNS, type Design } from "@/lib/pattern";
 import { COAT_LABEL } from "@/lib/types";
 import type { Coat } from "@/lib/validation";
 import { createOrderAction, searchPetsAction } from "../actions";
 
 type BreedOpt = { id: string; name: string; coat: Coat | null };
+export type FabricOpt = { id: string; name: string; stretch: StretchType | null; stretchX: number | null; swatch: string | null };
 type PetHit = Awaited<ReturnType<typeof searchPetsAction>>[number];
 
-export function NewOrderForm({ breeds }: { breeds: BreedOpt[] }) {
+export function NewOrderForm({ breeds, fabrics }: { breeds: BreedOpt[]; fabrics: FabricOpt[] }) {
+  const [fabricId, setFabricId] = useState<string>("");
   const [mode, setMode] = useState<"direct" | "link">("direct");
   const [petId, setPetId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -77,6 +80,7 @@ export function NewOrderForm({ breeds }: { breeds: BreedOpt[] }) {
           memo,
         },
         design,
+        fabricId: fabricId || null,
         voc,
         mode,
         measurement: m,
@@ -145,6 +149,17 @@ export function NewOrderForm({ breeds }: { breeds: BreedOpt[] }) {
 
         <Section title="디자인" desc="올인원은 준비 중이에요. 세미크롭·크롭은 티셔츠 길이를 줄인 임시 버전입니다.">
           <Chips value={design} allowNone={false} onChange={(v) => v && setDesign(v)} options={SUPPORTED_DESIGNS.map((d) => ({ value: d, label: DESIGN_LABEL[d] }))} />
+          <Field label="원단" className="mt-6 max-w-md" hint="신축 유형에 따라 둘레 여유가 자동 보정돼요 (설정 > 보정 규칙)">
+            <Select value={fabricId} onChange={(e) => setFabricId(e.target.value)}>
+              <option value="">선택 안 함</option>
+              {fabrics.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} — {f.stretch ? STRETCH_LABEL[f.stretch] : "신축 미지정"}
+                  {f.stretchX != null && f.stretch !== "none" ? ` ${f.stretchX}%` : ""}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="상담 메모" className="mt-6" hint="카톡 상담 내용을 붙여 두면 주문 상세에서 함께 볼 수 있어요">
             <Textarea rows={3} value={voc} onChange={(e) => setVoc(e.target.value)} />
           </Field>

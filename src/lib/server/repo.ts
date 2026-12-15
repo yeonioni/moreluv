@@ -4,9 +4,12 @@ import { db, must } from "./supabase";
 import { explainValidation } from "./llm";
 import { DEFAULT_RULESET } from "../sizing";
 import { DEFAULT_PATTERN_PARAMS, DEFAULT_SEAMS, type Design, type SeamConfig } from "../pattern";
+import { DEFAULT_ADJUST_RULES, type AdjustContext } from "../adjust";
 import { DEFAULT_CONFIG, validate, type Coat, type Sample, type ValidationConfig } from "../validation";
 import type {
+  AdjustVersion,
   Breed,
+  Fabric,
   Fitting,
   Measurement,
   MeasurementSource,
@@ -55,6 +58,70 @@ export async function getRuleVersion(id: string | null): Promise<RuleVersion> {
   if (!id) return getActiveRules();
   const r = must(await db().from("mlv_size_rules").select("*").eq("id", id).maybeSingle(), "공식 조회") as RuleVersion | null;
   return r ?? getActiveRules();
+}
+
+// ───────────────── 2-2 보정 규칙·원단 ─────────────────
+
+const DEFAULT_ADJUST_VERSION: AdjustVersion = {
+  id: null,
+  version: 0,
+  rules: DEFAULT_ADJUST_RULES,
+  is_active: true,
+  note: "기본 가안 (DB 마이그레이션 00138 전)",
+  created_by: "system",
+  created_at: new Date(0).toISOString(),
+};
+
+/** 활성 보정 규칙 버전. 없으면 가안을 v1 로 만든다. 테이블이 없으면(마이그레이션 전) 메모리 기본값 */
+export async function getActiveAdjust(): Promise<AdjustVersion> {
+  const r = await db().from("mlv_adjust_rules").select("*").eq("is_active", true).maybeSingle();
+  if (r.error) {
+    console.error("[adjust] 규칙 조회 실패 — 기본 가안 사용:", r.error.message);
+    return DEFAULT_ADJUST_VERSION;
+  }
+  if (r.data) return r.data as AdjustVersion;
+  const ins = await db()
+    .from("mlv_adjust_rules")
+    .insert({ version: 1, rules: DEFAULT_ADJUST_RULES, is_active: true, note: "초기 가안 (모두 대표님 확인 필요)", created_by: "system" })
+    .select("*")
+    .single();
+  if (ins.error?.code === "23505") return getActiveAdjust(); // 동시 생성
+  return must(ins, "기본 보정 규칙 생성") as AdjustVersion;
+}
+
+export async function getAdjustVersion(id: string | null): Promise<AdjustVersion> {
+  if (!id) return getActiveAdjust();
+  const r = await db().from("mlv_adjust_rules").select("*").eq("id", id).maybeSingle();
+  return (r.data as AdjustVersion | null) ?? getActiveAdjust();
+}
+
+export async function listFabrics(opts: { activeOnly?: boolean } = {}): Promise<Fabric[]> {
+  let q = db().from("mlv_fabrics").select("*").order("name");
+  if (opts.activeOnly) q = q.eq("is_active", true);
+  const r = await q;
+  if (r.error) {
+    console.error("[fabrics] 조회 실패:", r.error.message);
+    return [];
+  }
+  return (r.data as Fabric[]).map((f) => ({ ...f, stretch_x: f.stretch_x == null ? null : Number(f.stretch_x), stretch_y: f.stretch_y == null ? null : Number(f.stretch_y) }));
+}
+
+export async function getFabric(id: string | null | undefined): Promise<Fabric | null> {
+  if (!id) return null;
+  const r = await db().from("mlv_fabrics").select("*").eq("id", id).maybeSingle();
+  const f = r.data as Fabric | null;
+  return f ? { ...f, stretch_x: f.stretch_x == null ? null : Number(f.stretch_x), stretch_y: f.stretch_y == null ? null : Number(f.stretch_y) } : null;
+}
+
+/** 주문 → 보정 규칙 매칭 조건 (성별·견종·체형·모질·원단) */
+export function adjustContextOf(o: { pet: Pet & { breed: Breed | null } }, fabric: Fabric | null): AdjustContext {
+  return {
+    sex: o.pet.sex,
+    breed: o.pet.breed?.name_ko ?? o.pet.breed_text,
+    bodyType: o.pet.breed?.body_type ?? null,
+    coat: o.pet.coat,
+    fabric: fabric ? { name: fabric.name, stretchType: fabric.stretch_type, stretchX: fabric.stretch_x } : null,
+  };
 }
 
 // ───────────────── 견종 ─────────────────
@@ -134,12 +201,13 @@ export async function upsertPet(p: PetInput): Promise<Pet> {
 export async function createOrder(input: {
   pet: PetInput;
   design: Design;
+  fabricId?: string | null;
   voc?: string | null;
   measurement?: MeasureValues | null; // 없으면 보호자 링크 대기
   actor: string;
 }): Promise<Order> {
   const pet = await upsertPet(input.pet);
-  const rules = await getActiveRules();
+  const [rules, adjust] = await Promise.all([getActiveRules(), getActiveAdjust()]);
   const withLink = !input.measurement;
   let order: Order | null = null;
   for (let i = 0; i < 3 && !order; i++) {
@@ -151,6 +219,8 @@ export async function createOrder(input: {
         design: input.design,
         status: withLink ? "input" : "validate",
         rule_version_id: rules.id,
+        ...(adjust.id ? { adjust_version_id: adjust.id } : {}),
+        ...(input.fabricId ? { fabric_id: input.fabricId } : {}),
         voc: input.voc || null,
         measure_token: newToken(),
         measure_token_expires_at: new Date(Date.now() + TOKEN_DAYS * 86400e3).toISOString(),
@@ -242,6 +312,7 @@ export async function proceedToPattern(orderId: string, validationId: string, de
 
 export type OrderFull = Order & {
   pet: Pet & { breed: Breed | null };
+  fabric: Fabric | null;
   measurements: (Measurement & { validations: Validation[] })[];
   events: OrderEvent[];
   fittings: Fitting[];
@@ -252,12 +323,13 @@ export async function getOrderFull(id: string): Promise<OrderFull | null> {
   const r = await db()
     .from("mlv_orders")
     .select(
-      "*, pet:mlv_pets(*, breed:mlv_breeds(*)), measurements:mlv_measurements(*, validations:mlv_validations(*)), events:mlv_order_events(*), fittings:mlv_fittings(*), patterns:mlv_patterns(id, order_id, measurement_id, rule_version_id, computed, params, seams, printed_at, created_at)",
+      "*, pet:mlv_pets(*, breed:mlv_breeds(*)), fabric:mlv_fabrics(*), measurements:mlv_measurements(*, validations:mlv_validations(*)), events:mlv_order_events(*), fittings:mlv_fittings(*), patterns:mlv_patterns(id, order_id, measurement_id, rule_version_id, computed, params, seams, printed_at, created_at)",
     )
     .eq("id", id)
     .maybeSingle();
   const o = must(r, "주문 조회") as OrderFull | null;
   if (!o) return null;
+  if (o.fabric) o.fabric = { ...o.fabric, stretch_x: o.fabric.stretch_x == null ? null : Number(o.fabric.stretch_x), stretch_y: o.fabric.stretch_y == null ? null : Number(o.fabric.stretch_y) };
   const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
   o.measurements.sort(byTime);
   o.measurements.forEach((m) => m.validations.sort(byTime));
@@ -292,7 +364,17 @@ export async function getOrderByToken(token: string) {
 /** PDF 출력 기록: 상태 → 출력 완료, 패턴 스냅샷 저장 */
 export async function recordPrinted(
   orderId: string,
-  snap: { measurementId: string | null; ruleVersionId: string | null; computed: Record<string, number>; params: Record<string, string>; seams: Record<string, number>; svg: string },
+  snap: {
+    measurementId: string | null;
+    ruleVersionId: string | null;
+    adjustVersionId: string | null;
+    computed: Record<string, number>;
+    computedBefore: Record<string, number>;
+    adjust: unknown[];
+    params: Record<string, string>;
+    seams: Record<string, number>;
+    svg: string;
+  },
   actor: string,
   format: string,
 ) {
@@ -302,6 +384,9 @@ export async function recordPrinted(
       measurement_id: snap.measurementId,
       rule_version_id: snap.ruleVersionId,
       computed: snap.computed,
+      computed_before: snap.computedBefore,
+      adjust: snap.adjust,
+      adjust_version_id: snap.adjustVersionId,
       params: snap.params,
       seams: snap.seams,
       svg: snap.svg,

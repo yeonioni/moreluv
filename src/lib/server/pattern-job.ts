@@ -2,14 +2,14 @@ import "server-only";
 import { readFile } from "fs/promises";
 import { join } from "path";
 import { buildBlock, layoutSheet, toSVG, type PatternJob, type Design } from "../pattern";
-import { finalMeasurement, getOrderFull, getRuleVersion, getSeams, recordPrinted, type OrderFull } from "./repo";
+import { adjustContextOf, finalMeasurement, getAdjustVersion, getOrderFull, getRuleVersion, getSeams, recordPrinted, type OrderFull } from "./repo";
 import { renderPdf, type PdfFormat } from "../pdf";
 
 /** 주문 → 패턴 작업 정의 (주문 생성 당시 공식 버전 사용) */
 export async function jobForOrder(o: OrderFull, override: { design?: Design } = {}) {
   const m = finalMeasurement(o);
   if (!m) throw new Error(`${o.order_no}: 실측값이 없습니다.`);
-  const [rule, seams] = await Promise.all([getRuleVersion(o.rule_version_id), getSeams()]);
+  const [rule, seams, adjust] = await Promise.all([getRuleVersion(o.rule_version_id), getSeams(), getAdjustVersion(o.adjust_version_id ?? null)]);
   const job: PatternJob = {
     body: { N: Number(m.neck_cm), C: Number(m.chest_cm), B: Number(m.back_cm) },
     design: override.design ?? o.design,
@@ -18,8 +18,9 @@ export async function jobForOrder(o: OrderFull, override: { design?: Design } = 
     seams,
     ruleset: rule.rules,
     params: rule.pattern_params,
+    adjust: { set: adjust.rules, ctx: adjustContextOf(o, o.fabric ?? null) },
   };
-  return { job, measurement: m, rule };
+  return { job, measurement: m, rule, adjust };
 }
 
 let fontCache: Uint8Array | null = null;
@@ -45,7 +46,10 @@ export async function ordersPdf(ids: string[], format: PdfFormat, actor: string,
         {
           measurementId: built[i].measurement.id,
           ruleVersionId: built[i].rule.id,
+          adjustVersionId: built[i].adjust.id,
           computed: blocks[i].computed,
+          computedBefore: blocks[i].adjust.before,
+          adjust: blocks[i].adjust.applied,
           params: built[i].rule.pattern_params as unknown as Record<string, string>,
           seams: blocks[i].seams,
           svg: toSVG(single.prims, single.width, single.height),

@@ -39,6 +39,7 @@ function parseMeasure(v: Partial<Record<keyof MeasureValues, unknown>>): Measure
 export type NewOrderInput = {
   pet: PetInput;
   design: Design;
+  fabricId?: string | null;
   voc?: string;
   mode: "direct" | "link";
   measurement?: Partial<Record<keyof MeasureValues, unknown>>;
@@ -50,7 +51,8 @@ export async function createOrderAction(input: NewOrderInput): Promise<Result & 
   try {
     if (!input.pet.name?.trim()) return { error: "반려견 이름을 입력해 주세요." };
     const measurement = input.mode === "direct" ? parseMeasure(input.measurement ?? {}) : null;
-    const o = await createOrder({ pet: { ...input.pet, name: input.pet.name.trim() }, design: input.design, voc: input.voc, measurement, actor });
+    const fabricId = input.fabricId && /^[0-9a-f-]{36}$/i.test(input.fabricId) ? input.fabricId : null;
+    const o = await createOrder({ pet: { ...input.pet, name: input.pet.name.trim() }, design: input.design, fabricId, voc: input.voc, measurement, actor });
     id = o.id;
   } catch (e) {
     return { error: (e as Error).message };
@@ -128,11 +130,18 @@ export async function setStatusAction(orderId: string, status: OrderStatus): Pro
   return { ok: true };
 }
 
-export async function updateOrderAction(orderId: string, patch: { design?: Design; forelegType?: "narrow" | "wide" | null; petId?: string }): Promise<Result> {
+export async function updateOrderAction(
+  orderId: string,
+  patch: { design?: Design; forelegType?: "narrow" | "wide" | null; petId?: string; fabricId?: string | null },
+): Promise<Result> {
   const actor = await requireStaff();
   if (patch.design) must(await db().from("mlv_orders").update({ design: patch.design, updated_at: new Date().toISOString() }).eq("id", orderId), "디자인 변경");
+  if (patch.fabricId !== undefined) {
+    const fid = patch.fabricId && /^[0-9a-f-]{36}$/i.test(patch.fabricId) ? patch.fabricId : null;
+    must(await db().from("mlv_orders").update({ fabric_id: fid, updated_at: new Date().toISOString() }).eq("id", orderId), "원단 변경");
+  }
   if (patch.petId && patch.forelegType !== undefined) must(await db().from("mlv_pets").update({ foreleg_type: patch.forelegType }).eq("id", patch.petId), "체형 변경");
-  await logEvent(orderId, "note", `주문 정보 변경${patch.design ? ` (디자인: ${patch.design})` : ""}`, actor);
+  await logEvent(orderId, "note", `주문 정보 변경${patch.design ? ` (디자인: ${patch.design})` : ""}${patch.fabricId !== undefined ? " (원단)" : ""}`, actor);
   revalidatePath(`/orders/${orderId}`);
   return { ok: true };
 }

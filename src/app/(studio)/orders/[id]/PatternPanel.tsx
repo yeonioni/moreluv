@@ -2,7 +2,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Download, Minus, Plus, Ruler } from "lucide-react";
-import { Button, Chips, cx, Section } from "@/components/ui";
+import { Button, Chips, cx, Section, Select } from "@/components/ui";
+import { AppliedChips } from "@/components/studio/adjust";
+import type { Applied } from "@/lib/adjust";
 import { DESIGN_LABEL, SUPPORTED_DESIGNS, type Design } from "@/lib/pattern";
 import { PDF_FORMAT_LABEL, type PdfFormat } from "@/lib/pdf/labels";
 import { updateOrderAction } from "../actions";
@@ -15,6 +17,10 @@ export function PatternPanel({
   computedRows,
   nearest,
   ruleVersion,
+  adjustVersion,
+  applied,
+  fabricId,
+  fabrics,
 }: {
   orderId: string;
   petId: string;
@@ -23,6 +29,10 @@ export function PatternPanel({
   computedRows: { key: string; label: string; col?: string; value: number }[];
   nearest: string;
   ruleVersion: number;
+  adjustVersion: number;
+  applied: Applied[];
+  fabricId: string | null;
+  fabrics: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const [view, setView] = useState<"sheet" | "draft">("sheet");
@@ -33,7 +43,7 @@ export function PatternPanel({
   const [err, setErr] = useState<string>();
   const [pending, start] = useTransition();
   const [bust, setBust] = useState(0);
-  const src = `/api/orders/${orderId}/svg?view=${view}&dims=${dims ? 1 : 0}&v=${design}-${foreleg}-${bust}`;
+  const src = `/api/orders/${orderId}/svg?view=${view}&dims=${dims ? 1 : 0}&v=${design}-${foreleg}-${fabricId}-${bust}`;
 
   async function download() {
     setBusy(true);
@@ -60,10 +70,15 @@ export function PatternPanel({
     start(async () => {
       await updateOrderAction(orderId, patch);
       setBust((b) => b + 1);
+      router.refresh();
     });
 
   return (
-    <Section title="패턴" desc={`공식 v${ruleVersion} · 가까운 기성 사이즈 ${nearest}`}>
+    <Section title="패턴" desc={`공식 v${ruleVersion} · 보정 규칙 v${adjustVersion} · 가까운 기성 사이즈 ${nearest}`}>
+      <div className="mb-6">
+        <p className="mb-2 text-xs text-muted">적용된 보정</p>
+        <AppliedChips applied={applied} empty="적용된 보정 없음 — 엑셀 계산값 그대로" />
+      </div>
       <div className="mb-6 flex flex-wrap items-end gap-x-8 gap-y-4">
         <div>
           <p className="mb-2 text-xs text-muted">디자인</p>
@@ -72,6 +87,17 @@ export function PatternPanel({
         <div>
           <p className="mb-2 text-xs text-muted">앞다리 체형</p>
           <Chips value={foreleg} onChange={(v) => update({ forelegType: v, petId })} options={[{ value: "narrow", label: "좁음" }, { value: "wide", label: "넓음" }]} />
+        </div>
+        <div>
+          <p className="mb-2 text-xs text-muted">원단</p>
+          <Select className="h-9 w-56" value={fabricId ?? ""} onChange={(e) => update({ fabricId: e.target.value || null })} aria-label="원단">
+            <option value="">선택 안 함</option>
+            {fabrics.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </Select>
         </div>
       </div>
 
